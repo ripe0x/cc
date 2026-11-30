@@ -82,6 +82,8 @@ All addresses and start blocks come from `deployments/<chainId>.json`. The confi
 | $BALANCE acquisition commitments | Core | `BalanceFill.paid` (seller payout) and `BalanceFill.toArtist` (amount requested from the module for the artist), associated with preceding `CreditBought` and latest prior `BalanceModuleSet` | Core deployment | event-time token, per-credit commitment in log order; no module ERC-20 transfer ledger |
 | Credits | `0x97630aA70AB14ed9883B41dAfccBc11349723043` | `Transfer` | collection deploy block (to be read) | owners for every credit, engine ins and outs, migrate moves |
 | Statements | `0x75Edd94b7e49b3bD5C8047b91F165A5e265a069b` | `Transfer` | collection deploy block (to be read) | statement owners after sale |
+| Bars (decisions 301, 302) | `0x7d9EdeA03dD97361c3e21389B95bc327e22752aE` (env `BARS_ADDRESS`), two sources: `Bars` and `BarsOut` | `Transfer` with `to` in, and with `from` in, the vault `0x2A518DC6776788f4969c8131CF134a31DE3c0d11` and the sale `0xf80315c93819906D961127c66CeC856d45eaC0c2` (env `BARS_VAULT_ADDRESS`, `BARS_SALE_ADDRESS`). Ponder keeps one filter per event selector, so the two directions are two sources; a move between the holders matches both and `Bars` skips it | env `BARS_START_BLOCK`, default `26450027` (the vault's first block with code) | the `bar` rows (6.7c): mint is a Transfer from zero, melt a Transfer to zero |
+| CCBarsVault, CCBarsSale | the vault and the sale above | all events | `BARS_START_BLOCK` | `BarsTransferred(to, ids)` from either (a Bar sent out of the protocol), `BarsSold(buyer, ids, paid)` from the sale. The sale's address is fixed by CREATE2 before its deploy |
 | CreditStrategy | `0x8e607209899b5d12Bd3167a6CD0E8E11FEB053d6` (proxy) | `NFTBoughtByProtocol`, `NFTSoldByProtocol` | env `STRATEGY_START_BLOCK`; chain 1 requires it (`26037623`, the first block with code); local fork: 60000 blocks before the Core deploy block | strategy listings (6.11) |
 
 The Credits and Statements event lists must be confirmed against the deployed contracts before build. Their source is outside this repo.
@@ -166,9 +168,13 @@ ControllerV3 adds no column. Its new events index as history only, because no pa
 
 The `controller` row gains nullable `statementSalesEnabled`, `statementSaleMultiplierBps`, `statementRedeemDelaySeconds` from the ControllerV2 setter events; a V2 controller leaves the V1 anchor columns null and `anchorBps` at its derived 10,000. ControllerV3 adds no column (section 6.5).
 
+### 6.7c `bar`
+
+One row per Bar minted into or received by the vault or the sale: `id`, `state` (`held` while the vault or the sale owns it, then `sold`, `melted` or `transferred`), `owner` (last owner seen in a transfer touching a holder), `balance` and `vault` (`work(id)` at its first transfer in), `mintedAt`, `mintedBlock`, `mintTx` (null for a Bar received by transfer), `arrivedAt` (block time it reached the sale, the start of its price fall), `salePrice` (that Bar's wei when it sold alone), `saleTotal` and `saleCount` (its `BarsSold` batch), `buyer`, `endedAt`, `endTx`, `tokenUri`. A transfer out sets `transferred`; a `BarsSold` later in the same transaction turns it `sold`. History is `activity` rows with `barId`.
+
 ### 6.8 `activity` (the ledger)
 
-One row per user-visible event, newest first by (`blockNumber`, `logIndex`): `kind` (`credit_bought`, `credit_adopted`, `listing_bought`, `credit_swapped`, `composed`, `restyled`, `statement_sold`, `credit_sold`, `redeemed`, `buyback`, `fees_added`, `funded`, `escrow_collected`), `creditId`, `statementId`, `account`, `amount` (ETH wei), `amount2` (kind specific, documented per kind in the schema), block and tx fields. Index on (`kind`, `blockNumber`) and on `account`.
+One row per user-visible event, newest first by (`blockNumber`, `logIndex`): `kind` (`credit_bought`, `credit_adopted`, `listing_bought`, `credit_swapped`, `composed`, `restyled`, `statement_sold`, `credit_sold`, `redeemed`, `buyback`, `fees_added`, `funded`, `escrow_collected`, and for Bars `bar_minted` (amount: BALANCE), `bar_moved` (account: the holder it moved to, or the sender of a received Bar), `bar_sold` (amount: the batch wei, amount2: the batch size), `bar_melted` (amount: BALANCE), `bar_transferred` (account: recipient)), `creditId`, `statementId`, `barId` (one row per Bar of a multi-Bar event, id `txHash:logIndex:barId`), `account`, `amount` (ETH wei), `amount2` (kind specific, documented per kind in the schema), block and tx fields. Index on (`kind`, `blockNumber`) and on `account`.
 
 ### 6.9 aggregates
 
@@ -350,6 +356,18 @@ Mainnet browser reads use the same-origin read-only RPC API, with Tenderly first
 | forming statement (an id at or past the next one): page, credits, state | L snapshot `nextStatementId`, `pileSize`, `page.ready`, `paused`, `creditWindow`; the pile from I `credit` held by the Core, oldest first (chain mode: `Core.pilePage`, first 200); D page `id - nextStatementId` of 80 (`web/lib/forming.ts`) |
 | forming cost, rating and compose estimate | D sum of the page's I `credit.cost` (chain mode: `creditInfo`) and I `credit.score` (indexer mode only); D `composeEta` from the page's newest acquisition time and I `stats_hourly` buy rate |
 
+### 9.5a bars index and detail
+
+| value | source |
+|---|---|
+| ids, mint, sale, melt and transfer facts | I `bar` (chain mode: ids 2935..3034, the vault's mint range, and only Bars held now) |
+| held, holder | L Bars `ownerOf(id)` (tolerant: a melted Bar reverts) against the vault and the sale, polled every 60 s; it overrides an I `bar.state` that lags |
+| $BALANCE in a Bar | L `Core.balanceToken()` `balanceOf(work(id).vault)` for a held Bar; I `bar.balance` after it leaves |
+| ETH value (held) | D `balance * max(referencePrice, spot) / 1e18` from the L snapshot's controller reference and spot, the price the Bars sale asks against |
+| sold for | I `bar.salePrice`; a batch shows I `saleCount` and `saleTotal` |
+| history: minted, moved, sold, melted, transferred | I `activity` where `barId` |
+| art | I `bar.tokenUri`, else L Bars `tokenURI(id)`; links to `https://opensea.io/item/ethereum/<bars>/<id>` |
+
 ### 9.6 sell, compose, balance, keeper
 
 | page | indexer | live |
@@ -359,7 +377,6 @@ Mainnet browser reads use the same-origin read-only RPC API, with Tenderly first
 | exchange claim panel "Burn CC for BALANCE" (phase 2, same gate) | history only, not read by the web yet: I `treasury_event` (one row per treasury event; public burns are kind `cc_redeemed`, the owner's reserve changes are `claims_funded`, `claims_allocated`, `claims_returned`, `working_withdrawn`) and I `treasury_state` (per treasury named by `BalanceModuleSet`: event-carried `claimReserve`, `totalOwed`, `configEpoch`, `policy`, `conversionToClaimBps`, `redemptionFeeBps`, the three switches, `migrated`, and the running totals `convertedTotal`, `contributedTotal`, `redeemedCcTotal`, `paidBalanceTotal`); I `controller.statementSalesEnabled`, `statementSaleMultiplierBps`, `statementRedeemDelaySeconds` for a ControllerV2 | every value shown is L through the Core's `balanceModule` read as a `Phase2BalanceTreasury` (`useTreasury`, `useClaimQuote` in `web/lib/live.ts`), see the table below |
 | compose | pile with order and window state (I) | `nextPage` readiness, CC balance |
 | balance | $BALANCE price history (phase 2) | pool, quotes, module available |
-| bars, treasury holdings (decisions 301, 302) | none | L Bars `ownerOf(id)` for ids 2935..3034 (tolerant: a melted Bar reverts), kept where the owner is the sale `0xf80315c93819906D961127c66CeC856d45eaC0c2` or the vault `0x2A518DC6776788f4969c8131CF134a31DE3c0d11`; per held Bar `work(id).vault` and `tokenURI(id)` (image, linked to its OpenSea item page); BALANCE inside is L `Core.balanceToken()` `balanceOf(vault)` summed; ETH value D `balance * max(referencePrice, spot) / 1e18` from L `Core.controller()` `referencePrice()` and `spotPrice()` (spot used only when `ok`); polled every 60 s |
 | keeper | `engine.lastBuybackBlock` (I; chain mode: Core view), `stats` payouts | pots, artist, payee, head |
 
 ### 9.6b exchange claim panel

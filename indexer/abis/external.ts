@@ -44,3 +44,17 @@ export const multicall3Abi = parseAbi(["function getEthBalance(address a) view r
 
 export const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11" as const;
 export const CREDIT_SCORE = "0x817A9cFfb4d6E7c206e745A4229001A472C1b7B7" as const;
+
+/** Bars `0x7d9EdeA03dD97361c3e21389B95bc327e22752aE`. Minting is a Transfer from zero, melting a Transfer to zero. */
+export const barsAbi = parseAbi([
+  "event Transfer(address indexed from, address indexed to, uint256 indexed id)",
+  "function tokenURI(uint256 id) view returns (string)",
+  "function work(uint256 id) view returns ((address vault, uint96 amount, address minter, uint64 block, bool melted, uint256[4] ink))",
+]);
+
+/** CCBarsVault and CCBarsSale events read by the indexer (src/adapters/CCBarsVault.sol, CCBarsSale.sol). */
+export const barsVaultAbi = parseAbi(["event BarsTransferred(address indexed to, uint256[] ids)"]);
+export const barsSaleAbi = parseAbi([
+  "event BarsSold(address indexed buyer, uint256[] ids, uint256 paid)",
+  "event BarsTransferred(address indexed to, uint256[] ids)",
+]);

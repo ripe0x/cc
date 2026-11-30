@@ -8,13 +8,15 @@ import { LoadingNote, Sk, SkSideSec } from "./Skeleton";
 // The detail layout while a detail route loads (app/credits/[id]/loading.tsx, app/statements/[id]/loading.tsx): the
 // breadcrumb and id are real, the art, facts, history and rail are skeletons in their final places, so the page that
 // replaces it does not move.
-export function DetailLoading({ kind }: { kind: "credit" | "statement" }) {
+export function DetailLoading({ kind }: { kind: "credit" | "statement" | "bar" }) {
   const raw = useParams<{ id: string }>()?.id;
   const id = raw != null && /^\d+$/.test(raw) ? Number(raw) : undefined;
-  const parent = kind === "credit" ? "credits" : "statements";
+  const parent = `${kind}s`;
   const keys =
     kind === "credit"
       ? ["credit rating", "plates", "holder", "paid by engine", "got by", "acquired", "transaction id"]
+      : kind === "bar"
+      ? ["$BALANCE", "value", "minted", "holder", "OpenSea"]
       : ["credit rating", "format", "engine cost", "credits", "composed", "holder"];
   return (
     <div className="detail-page" aria-busy="true">

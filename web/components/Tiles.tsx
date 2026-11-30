@@ -11,8 +11,9 @@ import { useTokenMeta, type TokenKind } from "@/lib/art";
 function Tile({ kind, id }: { kind: TokenKind; id: number }) {
   const { data } = useTokenMeta(kind, id);
   const [waited] = useState(() => data === undefined);
-  const cls = kind === "credit" ? "tile-credit" : "tile-statement";
-  const label = kind === "credit" ? `credit #${id}` : `statement ${id}`;
+  // Bars art is square like a credit's, so it takes the credit tile's box
+  const cls = kind === "statement" ? "tile-statement" : "tile-credit";
+  const label = kind === "credit" ? `credit #${id}` : kind === "bar" ? `Bar #${id}` : `statement ${id}`;
   if (data?.image)
     // eslint-disable-next-line @next/next/no-img-element
     return <img className={`${cls}${waited ? " tile-in" : ""}`} src={data.image} alt={label} decoding="async" />;
@@ -44,4 +45,8 @@ export function CreditTile({ id }: { id: number }) {
 
 export function StatementTile({ id }: { id: number }) {
   return <Tile key={id} kind="statement" id={id} />;
+}
+
+export function BarTile({ id }: { id: number }) {
+  return <Tile key={id} kind="bar" id={id} />;
 }

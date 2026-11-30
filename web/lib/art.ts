@@ -9,13 +9,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { usePublicClient } from "wagmi";
 import type { Address } from "viem";
-import { credits, engineDeployed, statements } from "./config";
+import { bars, credits, engineDeployed, statements } from "./config";
 import { tokenUriAbi } from "./abis";
 import { MULTICALL3 } from "./live";
 import { fetchTokenUris, getIxMode, useIxMode } from "./indexer";
 import { SCOPE, lsGet, lsSet, verifyScope } from "./cache";
 
-export type TokenKind = "credit" | "statement";
+export type TokenKind = "credit" | "statement" | "bar";
 
 export interface TokenMeta {
   name?: string;
@@ -34,7 +34,7 @@ interface Job {
 }
 
 // A statement's metadata is ~160 KB, so fewer per call.
-const CHUNK: Record<TokenKind, number> = { credit: 50, statement: 6 };
+const CHUNK: Record<TokenKind, number> = { credit: 50, statement: 6, bar: 50 };
 
 const gateway = (u: string) => (u.startsWith("ipfs://") ? `https://ipfs.io/ipfs/${u.slice(7)}` : u);
 
@@ -138,7 +138,7 @@ async function loadMeta(kind: TokenKind, address: Address, id: number, client: C
 // null: tokenURI reverted or could not be decoded. undefined: still loading.
 export function useTokenMeta(kind: TokenKind, id: number, enabled = true) {
   const client = usePublicClient();
-  const address = kind === "credit" ? credits : statements;
+  const address = kind === "credit" ? credits : kind === "bar" ? bars : statements;
   const mode = useIxMode(); // the source (indexer or chain) is known after the first health check
   return useQuery<TokenMeta | null>({
     queryKey: ["token-meta", kind, address, id],

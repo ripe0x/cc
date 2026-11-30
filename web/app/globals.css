@@ -2902,8 +2902,7 @@ button.slot:disabled {
   outline: 1px solid var(--hairline);
 }
 .art-frame > .tile-credit,
-.art-frame > .tile-statement,
-.art-frame > .tile-bar {
+.art-frame > .tile-statement {
   width: 100%;
   height: auto;
 }

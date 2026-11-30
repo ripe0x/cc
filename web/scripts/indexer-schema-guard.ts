@@ -7,6 +7,7 @@ import type * as ix from "../../indexer/ponder.schema";
 import {
   activity,
   anchorMove,
+  bar,
   credit,
   engine,
   log,
@@ -32,5 +33,6 @@ const schemaMatchesIndexer: [
   Same<Row<typeof stats>, Row<typeof ix.stats>>,
   Same<Row<typeof statsHourly>, Row<typeof ix.statsHourly>>,
   Same<Row<typeof strategyListing>, Row<typeof ix.strategyListing>>,
-] = [true, true, true, true, true, true, true, true, true, true, true];
+  Same<Row<typeof bar>, Row<typeof ix.bar>>,
+] = [true, true, true, true, true, true, true, true, true, true, true, true];
 void schemaMatchesIndexer;

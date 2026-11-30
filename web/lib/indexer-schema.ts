@@ -16,6 +16,7 @@ const hex = customType<{ data: `0x${string}`; driverData: string }>({ dataType: 
 export type CreditState = "outside" | "held" | "composed" | "sold" | "swapped_out" | "migrated";
 export type AcquiredHow = "eth_bid" | "balance_bid" | "listing" | "adopted" | "swap_in";
 export type StatementState = "outside" | "held" | "sold" | "redeemed";
+export type BarState = "held" | "sold" | "melted" | "transferred";
 export type ActivityKind =
   | "credit_bought"
   | "credit_adopted"
@@ -29,7 +30,12 @@ export type ActivityKind =
   | "buyback"
   | "fees_added"
   | "funded"
-  | "escrow_collected";
+  | "escrow_collected"
+  | "bar_minted"
+  | "bar_moved"
+  | "bar_sold"
+  | "bar_melted"
+  | "bar_transferred";
 
 export const engine = pgTable("engine", {
   id: hex("id").primaryKey(),
@@ -98,6 +104,25 @@ export const statement = pgTable("statement", {
   formatName: text("format_name"),
 });
 
+export const bar = pgTable("bar", {
+  id: big("id").primaryKey(),
+  state: text("state").$type<BarState>().notNull(),
+  owner: hex("owner"),
+  balance: big("balance").notNull(),
+  vault: hex("vault").notNull(),
+  mintedAt: big("minted_at").notNull(),
+  mintedBlock: big("minted_block").notNull(),
+  mintTx: hex("mint_tx"),
+  arrivedAt: big("arrived_at"),
+  salePrice: big("sale_price"),
+  saleTotal: big("sale_total"),
+  saleCount: integer("sale_count"),
+  buyer: hex("buyer"),
+  endedAt: big("ended_at"),
+  endTx: hex("end_tx"),
+  tokenUri: text("token_uri"),
+});
+
 export const statementCredit = pgTable("statement_credit", {
   id: text("id").primaryKey(),
   statementId: big("statement_id").notNull(),
@@ -132,6 +157,7 @@ export const activity = pgTable("activity", {
   creditId: big("credit_id"),
   otherCreditId: big("other_credit_id"),
   statementId: big("statement_id"),
+  barId: big("bar_id"),
   account: hex("account"),
   amount: big("amount"),
   amount2: big("amount2"),

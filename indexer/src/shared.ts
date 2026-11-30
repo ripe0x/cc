@@ -33,7 +33,7 @@ export const posOf = (e: At) => ({
 export async function record(
   ctx: Ctx,
   e: At & { args?: unknown; log: { logIndex: number; address: Hex } },
-  contract: "core" | "controller" | "treasury" | "creditBid" | "coin" | "credits" | "statements" | "strategy",
+  contract: "core" | "controller" | "treasury" | "creditBid" | "coin" | "credits" | "statements" | "strategy" | "bars" | "barsVault" | "barsSale",
   event: string,
 ) {
   await ctx.db
@@ -47,7 +47,7 @@ type ActivityRow = typeof activity.$inferInsert;
 export async function act(
   ctx: Ctx,
   e: At,
-  row: Pick<ActivityRow, "kind"> & Partial<Pick<ActivityRow, "creditId" | "otherCreditId" | "statementId" | "account" | "amount" | "amount2" | "balanceToken">>,
+  row: Pick<ActivityRow, "kind"> & Partial<Pick<ActivityRow, "creditId" | "otherCreditId" | "statementId" | "barId" | "account" | "amount" | "amount2" | "balanceToken">>,
 ) {
   await ctx.db
     .insert(activity)

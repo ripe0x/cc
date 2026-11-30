@@ -22,7 +22,7 @@ import { balanceAmountCell, ethAmount, soldDetail, type CreditEvt, type FeedEven
 import * as schema from "./indexer-schema";
 import type { AcquiredHow } from "./indexer-schema";
 
-const { activity, anchorMove, credit, engine, log, statement, statementCredit, statementFormat, stats, statsHourly, strategyListing } = schema;
+const { activity, anchorMove, bar, credit, engine, log, statement, statementCredit, statementFormat, stats, statsHourly, strategyListing } = schema;
 
 export const ix = indexerUrl ? createClient(`${indexerUrl}/sql`, { schema }) : undefined;
 type Db = NonNullable<typeof ix>["db"];
@@ -615,10 +615,10 @@ export function feedEvent(r: FeedRow, balance?: BalanceTokenInfo): FeedEvent {
 
 // ---- token art -------------------------------------------------------------------------------------------------
 
-/** tokenURI data of credits or statements as the indexer stores it; a missing id or a null tokenUri is absent from the map. */
-export async function fetchTokenUris(kind: "credit" | "statement", ids: number[]): Promise<Map<number, string>> {
+/** tokenURI data of credits, statements or Bars as the indexer stores it; a missing id or a null tokenUri is absent from the map. */
+export async function fetchTokenUris(kind: "credit" | "statement" | "bar", ids: number[]): Promise<Map<number, string>> {
   if (!ix) return new Map();
-  const t = kind === "credit" ? credit : statement;
+  const t = kind === "credit" ? credit : kind === "bar" ? bar : statement;
   const rows = await chunked(ids.map(BigInt), (part) => ix!.db.select({ id: t.id, uri: t.tokenUri }).from(t).where(inArray(t.id, part)));
   return new Map(rows.flatMap((r) => (r.uri ? [[Number(r.id), r.uri] as [number, string]] : [])));
 }
@@ -640,4 +640,70 @@ export function useCreditTraitsIx(ids: number[]) {
     },
     { enabled: ids.length > 0 },
   );
+}
+
+// ---- bars ------------------------------------------------------------------------------------------------------
+
+export interface BarRow {
+  id: number;
+  state: schema.BarState;
+  owner: string | null;
+  balance: bigint; // BALANCE base units minting put in the Bar's vault
+  mintedAt: number;
+  mintTx: string | null;
+  arrivedAt?: number; // reached the sale: the start of its price fall
+  salePrice?: bigint; // null when sold in a batch
+  saleTotal?: bigint;
+  saleCount?: number;
+  buyer: string | null;
+  endedAt?: number;
+}
+
+const barCols = (() => {
+  const { tokenUri: _t, ...rest } = getTableColumns(bar);
+  return rest;
+})();
+
+const barRow = (r: Omit<typeof bar.$inferSelect, "tokenUri">): BarRow => ({
+  id: Number(r.id),
+  state: r.state,
+  owner: r.owner,
+  balance: r.balance,
+  mintedAt: Number(r.mintedAt),
+  mintTx: r.mintTx,
+  arrivedAt: num(r.arrivedAt),
+  salePrice: r.salePrice ?? undefined,
+  saleTotal: r.saleTotal ?? undefined,
+  saleCount: r.saleCount ?? undefined,
+  buyer: r.buyer,
+  endedAt: num(r.endedAt),
+});
+
+/** The Bars the protocol minted or received, newest first. */
+export function useBarRowsIx() {
+  return useIx(["bars"], async (db): Promise<BarRow[]> => (await db.select(barCols).from(bar).orderBy(desc(bar.id))).map(barRow));
+}
+
+export interface BarEvent {
+  kind: schema.ActivityKind;
+  account: string | null;
+  amount?: bigint;
+  amount2?: bigint;
+  ts: number;
+  tx: string;
+}
+
+/** One Bar's row and history, newest first. null: not a Bar the protocol held. */
+export function useBarDetailIx(id: number, enabled = true) {
+  return useIx(["bar", id], async (db): Promise<{ row: BarRow; events: BarEvent[] } | null> => {
+    const [rows, events] = await Promise.all([
+      db.select(barCols).from(bar).where(eq(bar.id, BigInt(id))).limit(1),
+      db.select().from(activity).where(eq(activity.barId, BigInt(id))).orderBy(desc(activity.blockNumber), desc(activity.logIndex)),
+    ]);
+    if (!rows[0]) return null;
+    return {
+      row: barRow(rows[0]),
+      events: events.map((e) => ({ kind: e.kind, account: e.account, amount: e.amount ?? undefined, amount2: e.amount2 ?? undefined, ts: Number(e.blockTimestamp), tx: e.txHash })),
+    };
+  }, { enabled });
 }

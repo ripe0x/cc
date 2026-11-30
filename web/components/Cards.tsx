@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { CreditTile, StatementTile } from "./Tiles";
+import { BarTile, CreditTile, StatementTile } from "./Tiles";
 import { ArtFrame } from "./Shell";
-import { commas, eth, rating } from "@/lib/format";
+import { BALANCE_SYMBOL, commas, eth, rating, tokens } from "@/lib/format";
 import { useTokenMeta } from "@/lib/art";
 import type { FormingKind } from "@/lib/forming";
+import type { BarState } from "@/lib/bars";
 
 export type StatementState = "for sale" | "at floor" | "sold" | "redeemed" | "not held";
 
@@ -20,9 +21,9 @@ export function useStatementRating(sid: number, raw?: bigint): string {
   return attr != null && attr !== "" ? commas(Number(attr)) : "";
 }
 
-// 8px ink mark plus the state label: for sale and at floor y, redeemed c, sold and not held divider.
-export function StateMark({ state }: { state: StatementState }) {
-  const ink = state === "redeemed" ? "c" : state === "for sale" || state === "at floor" ? "y" : "divider";
+// 8px ink mark plus the state label: for sale, at floor and a held Bar y, redeemed and melted c, the rest divider.
+export function StateMark({ state }: { state: StatementState | BarState }) {
+  const ink = state === "redeemed" || state === "melted" ? "c" : state === "for sale" || state === "at floor" || state === "held" ? "y" : "divider";
   return (
     <span className={`state-mark${ink === "divider" ? " dim" : ""}`}>
       <span className={`mark ${ink}`} />
@@ -109,6 +110,31 @@ export function StatementCard({
         </div>
         <div className="scard-foot">
           <span>{price != null ? `${eth(price)} ETH` : "— ETH"}</span>
+          <StateMark state={state} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// A Bar the protocol minted or received: its BALANCE, and the ETH it is worth while held or sold for once sold.
+export function BarCard({ id, state, balance, eth: wei }: { id: number; state: BarState; balance: bigint; eth?: bigint }) {
+  return (
+    <div className="ccard">
+      <Link href={`/bars/${id}`} className="ccard-art" aria-label={`Bar #${id}`}>
+        <ArtFrame>
+          <BarTile id={id} />
+        </ArtFrame>
+      </Link>
+      <div className="ccard-body">
+        <div className="scard-head">
+          <Link href={`/bars/${id}`}>Bar #{id}</Link>
+          <small>
+            {tokens(balance)} {BALANCE_SYMBOL}
+          </small>
+        </div>
+        <div className="scard-foot">
+          <span>{wei != null ? `${eth(wei)} ETH` : "— ETH"}</span>
           <StateMark state={state} />
         </div>
       </div>

@@ -22,6 +22,11 @@ export const activityKind = onchainEnum("activity_kind", [
   "fees_added",
   "funded",
   "escrow_collected",
+  "bar_minted",
+  "bar_moved",
+  "bar_sold",
+  "bar_melted",
+  "bar_transferred",
 ]);
 
 /** Every decoded event of every indexed address. Typed tables are projections of it. args holds bigints as strings. */
@@ -432,6 +437,35 @@ export const statement = onchainTable(
   (table) => ({ byState: index().on(table.state), byOwner: index().on(table.owner) }),
 );
 
+/**
+ * One row per Bar (0x7d9EdeA03dD97361c3e21389B95bc327e22752aE) minted into the protocol's Bars vault (decisions 301,
+ * 302). held while the vault or the Bars sale owns it; sold, melted or transferred once it leaves. owner is the last
+ * owner seen in a transfer touching the protocol, so after a sale it is the buyer until the buyer moves it.
+ */
+export const barState = onchainEnum("bar_state", ["held", "sold", "melted", "transferred"]);
+export const bar = onchainTable(
+  "bar",
+  (t) => ({
+    id: t.bigint().primaryKey(),
+    state: barState("state").notNull(),
+    owner: t.hex(),
+    balance: t.bigint().notNull(), // work(id).amount: the BALANCE minting put in the Bar's vault, base units
+    vault: t.hex().notNull(), // work(id).vault, the Bar's own BALANCE vault
+    mintedAt: t.bigint().notNull(),
+    mintedBlock: t.bigint().notNull(),
+    mintTx: t.hex(), // null for a Bar that entered by transfer
+    arrivedAt: t.bigint(), // block time the Bar reached the sale, the start of its price fall; null outside it
+    salePrice: t.bigint(), // wei paid for this Bar alone; null when it sold in a batch
+    saleTotal: t.bigint(), // wei paid for the whole BarsSold batch
+    saleCount: t.integer(), // Bars in that batch
+    buyer: t.hex(),
+    endedAt: t.bigint(), // block time it left the protocol
+    endTx: t.hex(),
+    tokenUri: t.text(),
+  }),
+  (table) => ({ byState: index().on(table.state) }),
+);
+
 /** The 80 credits of a composed statement, position 0..79 in pile order. */
 export const statementCredit = onchainTable("statement_credit", (t) => ({
   id: t.text().primaryKey(), // statementId:position
@@ -479,6 +513,7 @@ export const activity = onchainTable(
     creditId: t.bigint(),
     otherCreditId: t.bigint(), // credit_swapped: the credit that left the pile
     statementId: t.bigint(),
+    barId: t.bigint(),
     account: t.hex(),
     amount: t.bigint(),
     amount2: t.bigint(),
@@ -493,6 +528,7 @@ export const activity = onchainTable(
     byAccount: index().on(table.account),
     byCredit: index().on(table.creditId),
     byStatement: index().on(table.statementId),
+    byBar: index().on(table.barId),
     byOrder: index().on(table.blockNumber, table.logIndex),
   }),
 );
