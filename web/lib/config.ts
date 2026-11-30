@@ -52,6 +52,12 @@ export const expectedPool = {
   tickSpacing: process.env.NEXT_PUBLIC_POOL_TICK_SPACING,
 };
 
+// The protocol's Bars (decisions 301, 302, docs/INDEXER.md section 9.5a): the collection, the vault that minted them
+// and the sale they move to (a CREATE2 address, fixed before its deploy).
+export const bars: Address = "0x7d9EdeA03dD97361c3e21389B95bc327e22752aE";
+export const barsVault: Address = "0x2A518DC6776788f4969c8131CF134a31DE3c0d11";
+export const barsSale: Address = "0xf80315c93819906D961127c66CeC856d45eaC0c2";
+
 // Chainlink ETH/USD feed (8 decimals).
 export const ethUsdFeed: Address = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419";
 

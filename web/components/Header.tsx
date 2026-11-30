@@ -14,6 +14,7 @@ import { engineDeployed } from "@/lib/config";
 const NAV = [
   { href: "/credits", label: "credits" },
   { href: "/statements", label: "statements" },
+  { href: "/bars", label: "bars" },
   { href: "/exchange", label: "exchange" },
 ];
 

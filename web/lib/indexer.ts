@@ -22,7 +22,7 @@ import { balanceAmountCell, ethAmount, soldDetail, type CreditEvt, type FeedEven
 import * as schema from "./indexer-schema";
 import type { AcquiredHow } from "./indexer-schema";
 
-const { activity, anchorMove, credit, engine, log, statement, statementCredit, statementFormat, stats, statsHourly, strategyListing } = schema;
+const { activity, anchorMove, bar, credit, engine, log, statement, statementCredit, statementFormat, stats, statsHourly, strategyListing } = schema;
 
 export const ix = indexerUrl ? createClient(`${indexerUrl}/sql`, { schema }) : undefined;
 type Db = NonNullable<typeof ix>["db"];
@@ -452,7 +452,9 @@ export type FeedFilter = "all" | "credits" | "statements";
 const CREDIT_KINDS: schema.ActivityKind[] = ["credit_bought", "listing_bought", "credit_adopted", "credit_swapped", "credit_sold"];
 const STATEMENT_KINDS: schema.ActivityKind[] = ["composed", "restyled", "statement_sold", "redeemed"];
 const BURN_KINDS: schema.ActivityKind[] = ["buyback"]; // the ledger shows each $CC burn
-const kindsOf = (f: FeedFilter) => (f === "credits" ? CREDIT_KINDS : f === "statements" ? STATEMENT_KINDS : [...CREDIT_KINDS, ...STATEMENT_KINDS, ...BURN_KINDS]);
+// a Bar's move from the vault to the sale stays inside the protocol and is left out of the ledger
+const BAR_KINDS: schema.ActivityKind[] = ["bar_minted", "bar_sold", "bar_melted", "bar_transferred"];
+const kindsOf = (f: FeedFilter) => (f === "credits" ? CREDIT_KINDS : f === "statements" ? STATEMENT_KINDS : [...CREDIT_KINDS, ...STATEMENT_KINDS, ...BAR_KINDS, ...BURN_KINDS]);
 
 /** Ledger rows, newest first, with the statement's rating. total counts all rows of the filter. */
 export function useFeedIx(filter: FeedFilter, limit: number) {
@@ -464,6 +466,7 @@ export function useFeedIx(filter: FeedFilter, limit: number) {
           id: activity.id,
           kind: activity.kind,
           creditId: activity.creditId,
+          barId: activity.barId,
           other: activity.otherCreditId,
           statementId: activity.statementId,
           account: activity.account,
@@ -495,6 +498,7 @@ type FeedRow = NonNullable<ReturnType<typeof useFeedIx>["data"]>["rows"][number]
 
 const stmtLink = (sid: number) => ({ text: `statement ${sid}`, href: `/statements/${sid}` });
 const creditLink = (id: number) => ({ text: `credit #${id}`, href: `/credits/${id}` });
+const barLink = (id: number) => ({ text: `Bar #${id}`, href: `/bars/${id}` });
 
 /** Token metadata formats only rows of that currency; other currencies retain raw units and their address. */
 export function feedEvent(r: FeedRow, balance?: BalanceTokenInfo): FeedEvent {
@@ -588,6 +592,19 @@ export function feedEvent(r: FeedRow, balance?: BalanceTokenInfo): FeedEvent {
         tile: { kind: "statement", id: sid! },
         rating: r.rating ?? undefined,
       };
+    case "bar_minted":
+    case "bar_sold":
+    case "bar_melted":
+    case "bar_transferred": {
+      const bid = Number(r.barId);
+      const bar = { ...base, link: barLink(bid), tile: { kind: "bar" as const, id: bid } };
+      // amount: BALANCE for a mint or melt; for a sale the BarsSold batch's wei, with amount2 Bars in the batch
+      if (r.kind === "bar_minted") return { ...bar, kind: "credit", label: "bar minted", detail: "", amount: balanceAmountCell("−", amount, balance?.address, balance) };
+      if (r.kind === "bar_melted") return { ...bar, kind: "redeemed", label: "bar melted", detail: "", amount: balanceAmountCell("+", amount, balance?.address, balance) };
+      if (r.kind === "bar_transferred") return { ...bar, kind: "sold", label: "bar transferred", detail: "to", addr: r.account ?? undefined };
+      const n = Number(r.amount2 ?? 1n);
+      return { ...bar, kind: "sold", label: "bar sold", detail: n > 1 ? `· ${n} Bars for ${eth(amount)} ETH · bought by` : "bought by", amount: n > 1 ? undefined : ethAmount("+", amount), addr: r.account ?? undefined };
+    }
     case "buyback":
       // amount: ETH spent; amount2: $CC the Core burned in the same tx. The buyback pools every sale's share, so the
       // burn names no source statement
@@ -615,10 +632,10 @@ export function feedEvent(r: FeedRow, balance?: BalanceTokenInfo): FeedEvent {
 
 // ---- token art -------------------------------------------------------------------------------------------------
 
-/** tokenURI data of credits or statements as the indexer stores it; a missing id or a null tokenUri is absent from the map. */
-export async function fetchTokenUris(kind: "credit" | "statement", ids: number[]): Promise<Map<number, string>> {
+/** tokenURI data of credits, statements or Bars as the indexer stores it; a missing id or a null tokenUri is absent from the map. */
+export async function fetchTokenUris(kind: "credit" | "statement" | "bar", ids: number[]): Promise<Map<number, string>> {
   if (!ix) return new Map();
-  const t = kind === "credit" ? credit : statement;
+  const t = kind === "credit" ? credit : kind === "bar" ? bar : statement;
   const rows = await chunked(ids.map(BigInt), (part) => ix!.db.select({ id: t.id, uri: t.tokenUri }).from(t).where(inArray(t.id, part)));
   return new Map(rows.flatMap((r) => (r.uri ? [[Number(r.id), r.uri] as [number, string]] : [])));
 }
@@ -640,4 +657,71 @@ export function useCreditTraitsIx(ids: number[]) {
     },
     { enabled: ids.length > 0 },
   );
+}
+
+// ---- bars ------------------------------------------------------------------------------------------------------
+
+export interface BarRow {
+  id: number;
+  state: schema.BarState;
+  owner: string | null;
+  balance: bigint; // BALANCE base units minting put in the Bar's vault
+  mintedAt: number;
+  mintTx: string | null;
+  arrivedAt?: number; // reached the sale: the start of its price fall
+  salePrice?: bigint; // null when sold in a batch
+  saleTotal?: bigint;
+  saleCount?: number;
+  buyer: string | null;
+  endedAt?: number;
+}
+
+const barCols = (() => {
+  const { tokenUri: _t, ...rest } = getTableColumns(bar);
+  return rest;
+})();
+
+const barRow = (r: Omit<typeof bar.$inferSelect, "tokenUri">): BarRow => ({
+  id: Number(r.id),
+  state: r.state,
+  owner: r.owner,
+  balance: r.balance,
+  mintedAt: Number(r.mintedAt),
+  mintTx: r.mintTx,
+  arrivedAt: num(r.arrivedAt),
+  salePrice: r.salePrice ?? undefined,
+  saleTotal: r.saleTotal ?? undefined,
+  saleCount: r.saleCount ?? undefined,
+  buyer: r.buyer,
+  endedAt: num(r.endedAt),
+});
+
+/** The Bars the protocol minted or received, newest first. */
+export function useBarRowsIx() {
+  return useIx(["bars"], async (db): Promise<BarRow[]> => (await db.select(barCols).from(bar).orderBy(desc(bar.id))).map(barRow));
+}
+
+export interface BarEvent {
+  kind: schema.ActivityKind;
+  account: string | null;
+  amount?: bigint;
+  amount2?: bigint;
+  ts?: number; // unix seconds, indexer rows
+  block?: bigint; // chain mode rows
+  tx: string;
+}
+
+/** One Bar's row and history, newest first. null: not a Bar the protocol held. */
+export function useBarDetailIx(id: number, enabled = true) {
+  return useIx(["bar", id], async (db): Promise<{ row: BarRow; events: BarEvent[] } | null> => {
+    const [rows, events] = await Promise.all([
+      db.select(barCols).from(bar).where(eq(bar.id, BigInt(id))).limit(1),
+      db.select().from(activity).where(eq(activity.barId, BigInt(id))).orderBy(desc(activity.blockNumber), desc(activity.logIndex)),
+    ]);
+    if (!rows[0]) return null;
+    return {
+      row: barRow(rows[0]),
+      events: events.map((e) => ({ kind: e.kind, account: e.account, amount: e.amount ?? undefined, amount2: e.amount2 ?? undefined, ts: Number(e.blockTimestamp), tx: e.txHash })),
+    };
+  }, { enabled });
 }
