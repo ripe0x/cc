@@ -16,7 +16,7 @@ export function DetailLoading({ kind }: { kind: "credit" | "statement" | "bar" }
     kind === "credit"
       ? ["credit rating", "plates", "holder", "paid by engine", "got by", "acquired", "transaction id"]
       : kind === "bar"
-      ? ["$BALANCE", "value", "minted", "holder", "OpenSea"]
+      ? ["$BALANCE", "minted", "holder", "OpenSea"]
       : ["credit rating", "format", "engine cost", "credits", "composed", "holder"];
   return (
     <div className="detail-page" aria-busy="true">

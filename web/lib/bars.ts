@@ -1,8 +1,7 @@
 "use client";
 
 // The protocol's Bars (decisions 301, 302). The indexer's `bar` rows give the ids, mint, sale and melt facts and the
-// history (lib/indexer.ts); live reads give each Bar's owner and the BALANCE in its vault, and the snapshot's
-// protected price values that BALANCE: max(referencePrice, spot), the price the Bars sale asks against. Without the
+// history (lib/indexer.ts); live reads give each Bar's owner and the BALANCE in its vault. Without the
 // indexer the ids come from the vault's mint range and only Bars the protocol holds now are listed.
 
 import { useMemo } from "react";
@@ -11,7 +10,7 @@ import { usePublicClient } from "wagmi";
 import { parseAbi, type Address } from "viem";
 import { bars, barsSale, barsVault, engineDeployed } from "./config";
 import { useBarDetailIx, useBarRowsIx, useIxMode, type BarEvent, type BarRow } from "./indexer";
-import { MULTICALL3, useSnapshot, type Snapshot } from "./live";
+import { MULTICALL3, useSnapshot } from "./live";
 import type { BarState } from "./indexer-schema";
 
 export type { BarState, BarEvent };
@@ -67,14 +66,6 @@ function useBarsLive(ids: number[]) {
       );
     },
   });
-}
-
-/** ETH value of `balance` base units at the controller's protected price, max(reference, spot); undefined unpriced. */
-export function barValue(balance: bigint, snap?: Snapshot): bigint | undefined {
-  const ref = snap?.value.referencePrice;
-  if (!ref) return undefined;
-  const spot = snap.value.spot ?? 0n;
-  return (balance * (spot > ref ? spot : ref)) / 10n ** 18n;
 }
 
 export interface BarItem {

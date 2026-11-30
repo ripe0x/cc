@@ -8,10 +8,10 @@ import { Fact, HeroArt, HistLine, SkFacts, SkHistory, type Ink } from "./Detail"
 import { Sk } from "./Skeleton";
 import { NotDeployed } from "./NotDeployed";
 import { bars, barsSale, barsVault, engineDeployed } from "@/lib/config";
-import { barValue, isHolder, useBarIndex, useBarView, type BarEvent, type BarState } from "@/lib/bars";
+import { isHolder, useBarIndex, useBarView, type BarEvent, type BarState } from "@/lib/bars";
 import { useTokenMeta } from "@/lib/art";
 import { useIxMode } from "@/lib/indexer";
-import { useNow, useSnapshot } from "@/lib/live";
+import { useNow } from "@/lib/live";
 import { BALANCE_SYMBOL, agoLabel, eth, tokens } from "@/lib/format";
 
 const same = (a?: string | null, b?: string) => a != null && b != null && a.toLowerCase() === b.toLowerCase();
@@ -21,7 +21,6 @@ const openSea = (id: number) => `https://opensea.io/item/ethereum/${bars}/${id}`
 // Bar detail. The owner and the BALANCE in the Bar's vault are live reads; the mint, moves, sale and melt come from
 // the indexer's bar row and activity.
 export function LiveBar({ id }: { id: number }) {
-  const { data: snap } = useSnapshot();
   const { live, row, events, held, known, pending } = useBarView(id);
   const { data: index } = useBarIndex();
   const { data: meta, isPending: metaPending } = useTokenMeta("bar", id);
@@ -36,7 +35,6 @@ export function LiveBar({ id }: { id: number }) {
 
   const state: BarState | undefined = held ? "held" : row ? (row.state === "held" ? (live?.owner ? "transferred" : "melted") : row.state) : undefined;
   const balance = held ? live!.balance : row?.balance;
-  const value = held && balance != null ? barValue(balance, snap) : undefined;
   const loading = !known && pending;
   const ink: Ink = state === "held" ? "y" : state === "melted" ? "c" : "k";
   const owner = live?.owner ?? row?.owner;
@@ -55,12 +53,11 @@ export function LiveBar({ id }: { id: number }) {
               <h1 className="detail-id">{id}</h1>
 
               {!known && !pending && <p className="side-copy fx-in">no record of this Bar on the protocol.</p>}
-              {loading && <SkFacts keys={[BALANCE_SYMBOL, "value", "minted", "holder", "OpenSea"]} />}
+              {loading && <SkFacts keys={[BALANCE_SYMBOL, "minted", "holder", "OpenSea"]} />}
               {loading && <SkHistory n={2} />}
               {known && (
                 <dl className="dfacts fx-in">
                   <Fact k={BALANCE_SYMBOL} v={balance != null ? tokens(balance) : "—"} />
-                  {held && <Fact k="value" v={value != null ? `${eth(value)} ETH` : "—"} />}
                   <Fact k="minted" v={row ? agoLabel(now - row.mintedAt) : "—"} />
                   <Fact k="holder" v={owner ? holderName(owner) : state === "melted" ? "melted" : "—"} />
                   <Fact
@@ -74,7 +71,7 @@ export function LiveBar({ id }: { id: number }) {
                 </dl>
               )}
 
-              {known && (events || held) && <History held={held} value={value} events={events ?? []} />}
+              {known && (events || held) && <History held={held} balance={balance} events={events ?? []} />}
               {mode === "chain" && <p className="muted ix-down">history unavailable</p>}
             </div>
           </div>
@@ -105,7 +102,6 @@ export function LiveBar({ id }: { id: number }) {
               {known && (
                 <section className="side-sec">
                   {balance != null && <Kv k={BALANCE_SYMBOL} v={tokens(balance)} />}
-                  {value != null && <Kv k="value" v={`${eth(value)} ETH`} />}
                   {row?.salePrice != null && <Kv k="sold for" v={`${eth(row.salePrice)} ETH`} />}
                   {row?.salePrice == null && row?.saleTotal != null && <Kv k="sold in a batch" v={`${row.saleCount} Bars · ${eth(row.saleTotal)} ETH`} />}
                 </section>
@@ -119,12 +115,12 @@ export function LiveBar({ id }: { id: number }) {
 }
 
 // History, newest first: held now, then the logged steps.
-function History({ held, value, events }: { held: boolean; value?: bigint; events: BarEvent[] }) {
+function History({ held, balance, events }: { held: boolean; balance?: bigint; events: BarEvent[] }) {
   return (
     <section className="dhist">
       <div className="label">history</div>
       <div className="dhist-rows">
-        {held && <HistLine mark="y" text="held by the protocol" value={value != null ? `${eth(value)} ETH` : "—"} when="now" />}
+        {held && <HistLine mark="y" text="held by the protocol" value={balance != null ? `${tokens(balance)} ${BALANCE_SYMBOL}` : "—"} when="now" />}
         {events.map((e) => (
           <EventLine key={`${e.tx}:${e.kind}`} e={e} />
         ))}

@@ -363,7 +363,6 @@ Mainnet browser reads use the same-origin read-only RPC API, with Tenderly first
 | ids, mint, sale, melt and transfer facts | I `bar` (chain mode: ids 2935..3034, the vault's mint range, and only Bars held now) |
 | held, holder | L Bars `ownerOf(id)` (tolerant: a melted Bar reverts) against the vault and the sale, polled every 60 s; it overrides an I `bar.state` that lags |
 | $BALANCE in a Bar | L `Core.balanceToken()` `balanceOf(work(id).vault)` for a held Bar; I `bar.balance` after it leaves |
-| ETH value (held) | D `balance * max(referencePrice, spot) / 1e18` from the L snapshot's controller reference and spot, the price the Bars sale asks against |
 | sold for | I `bar.salePrice`; a batch shows I `saleCount` and `saleTotal` |
 | history: minted, moved, sold, melted, transferred | I `activity` where `barId` |
 | art | I `bar.tokenUri`, else L Bars `tokenURI(id)`; links to `https://opensea.io/item/ethereum/<bars>/<id>` |
