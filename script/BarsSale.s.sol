@@ -10,7 +10,8 @@ import {CCBarsVault} from "../src/adapters/CCBarsVault.sol";
 /// sales stay off: the protocol holds the Bars until the owner opens the sale (decision 302). opening it is two owner
 /// sends: `transferBars` from the sale to itself for every Bar it holds, restarting each fall at `startBps`, then
 /// `setOn(true)`. the BALANCE left in the vault goes back to the v1 treasury first (skipped when
-/// none is left), and only while v1 is still the Core's balance module: run this before phase 3. after it the vault
+/// none is left), and only while v1 is still the Core's balance module: with BALANCE left, run this before phase 3;
+/// with none left (returned 2026-11-30, STATUS C14), it runs any time. after it the vault
 /// holds nothing, which the run checks against the Bars contract's own count, and melting runs from the sale, which
 /// pays the Core's balance module of the moment. `--resume` replays the saved sends without these checks: run phase 3
 /// only after all three receipts and the readback, and before any resume confirm the module is still v1. the multipliers are this script's constants, set at creation; a later
