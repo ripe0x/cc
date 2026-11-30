@@ -5,7 +5,7 @@ import { getAbiItem, zeroAddress } from "viem";
 
 import { controllerLogAbi } from "./abis/Controller";
 import { coreAbi } from "./abis/Core";
-import { creditsAbi, erc20Abi, statementsAbi, strategyAbi } from "./abis/external";
+import { barsAbi, barsSaleAbi, barsVaultAbi, creditsAbi, erc20Abi, statementsAbi, strategyAbi } from "./abis/external";
 import { marketRedeemerAbi } from "./abis/MarketRedeemer";
 import { creditBidAbi } from "./abis/CreditBid";
 import { treasuryLogAbi } from "./abis/Treasury";
@@ -63,6 +63,18 @@ function strategyStart(): number {
   return Math.max(0, DEPLOY_BLOCK - LOCAL_STRATEGY_WINDOW);
 }
 const STRATEGY_START = strategyStart();
+
+// ---- Bars (decisions 301, 302) -------------------------------------------------------------------------------
+// The protocol's Bars: minted into the CCBarsVault, moved to the CCBarsSale (a CREATE2 address, fixed before its
+// deploy). Fixed mainnet addresses with env overrides, like the strategy proxy; the start block is the vault's deploy
+// block. Only transfers into or out of the two holders are indexed, so a Bar's later owners are not followed.
+const envAddr = (env: string, fallback: string) => (process.env[env] || fallback).toLowerCase() as `0x${string}`;
+export const BARS = {
+  token: envAddr("BARS_ADDRESS", "0x7d9EdeA03dD97361c3e21389B95bc327e22752aE"),
+  vault: envAddr("BARS_VAULT_ADDRESS", "0x2A518DC6776788f4969c8131CF134a31DE3c0d11"),
+  sale: envAddr("BARS_SALE_ADDRESS", "0xf80315c93819906D961127c66CeC856d45eaC0c2"),
+  startBlock: Number(process.env.BARS_START_BLOCK || 26450027),
+} as const;
 
 // ---- Redeemer 2 (MarketRedeemer) ---------------------------------------------------------------------------
 // Redeemer 2 is a static source: it has no Core event that creates it (the factory sources discover the v2 treasury
@@ -165,6 +177,11 @@ export default createConfig({
     Credits: { abi: creditsAbi, chain: "chain", address: CREDITS, startBlock: CREDITS_START },
     Statements: { abi: statementsAbi, chain: "chain", address: STATEMENTS, startBlock: STATEMENTS_START },
     Strategy: { abi: strategyAbi, chain: "chain", address: STRATEGY, startBlock: STRATEGY_START },
+    // Ponder keeps one filter per event selector, so transfers into and out of the holders are two sources.
+    Bars: { abi: barsAbi, chain: "chain", address: BARS.token, startBlock: BARS.startBlock, filter: { event: "Transfer", args: { to: [BARS.vault, BARS.sale] } } },
+    BarsOut: { abi: barsAbi, chain: "chain", address: BARS.token, startBlock: BARS.startBlock, filter: { event: "Transfer", args: { from: [BARS.vault, BARS.sale] } } },
+    BarsVault: { abi: barsVaultAbi, chain: "chain", address: BARS.vault, startBlock: BARS.startBlock },
+    BarsSale: { abi: barsSaleAbi, chain: "chain", address: BARS.sale, startBlock: BARS.startBlock },
     // Redeemer 2. The key is always present so the handler name type-checks; when MARKET_REDEEMER is undefined the
     // placeholder address indexes nothing because src/index.ts registers the PremiumSet handler only when configured
     // (a source with no registered handler builds no log filter, so it adds no RPC).
