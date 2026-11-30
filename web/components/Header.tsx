@@ -15,6 +15,7 @@ const NAV = [
   { href: "/credits", label: "credits" },
   { href: "/statements", label: "statements" },
   { href: "/exchange", label: "exchange" },
+  { href: "/bars", label: "bars" },
 ];
 
 // the cream/dark /claim page keeps the split header: the brand with the page's own sub line, the wallet and no nav

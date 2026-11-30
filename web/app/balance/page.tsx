@@ -1,7 +1,6 @@
 "use client";
 
 import { TradePanel } from "@/components/TradePanel";
-import { TreasuryBars } from "@/components/TreasuryBars";
 import { NotDeployed } from "@/components/NotDeployed";
 import { Sk } from "@/components/Skeleton";
 import { engineDeployed } from "@/lib/config";
@@ -51,7 +50,6 @@ export default function BalancePage() {
       ) : (
         <p className="muted fx-in">{BALANCE_SYMBOL} is not live yet</p>
       )}
-      <TreasuryBars />
     </main>
   );
 }
