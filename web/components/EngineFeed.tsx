@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatUnits } from "viem";
 import Link from "next/link";
 import { relTime, eth, ethPerPointPrice, evmNowTx, rating, commas } from "@/lib/format";
-import { BurnTile, CreditTile, StatementTile } from "./Tiles";
+import { BarTile, BurnTile, CreditTile, StatementTile } from "./Tiles";
 import { Addr } from "./Addr";
 import { CCLogo } from "./CCLogo";
 import { Sk } from "./Skeleton";
@@ -294,6 +294,7 @@ function Row({ e, now, score, scoreWait }: { e: FeedEvent; now: number; score?: 
       <span className="ref">
         {e.tile?.kind === "credit" && <CreditTile id={e.tile.id} />}
         {e.tile?.kind === "statement" && <StatementTile id={e.tile.id} />}
+        {e.tile?.kind === "bar" && <BarTile id={e.tile.id} />}
         {e.kind === "burned" && <BurnTile />}
         <span className="ref-text">
           {e.link && <Link href={e.link.href}>{e.link.text}</Link>}

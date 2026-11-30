@@ -22,7 +22,7 @@ export interface FeedEvent {
   amount?: Amount; // what the engine (or its treasury) paid or received; undefined when nothing moved
   tx: string; // short display label
   txHash?: string; // full hash, drives the evm.now link
-  tile?: { kind: "credit"; id: number } | { kind: "statement"; id: number };
+  tile?: { kind: "credit" | "statement" | "bar"; id: number };
   addr?: string; // an address closing the detail (buyer), ENS-ified
   link?: { text: string; href: string }; // names the credit or statement, leads the detail cell
   title?: string; // leads the detail cell of a row with no page to link (a $CC burn)

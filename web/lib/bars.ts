@@ -2,14 +2,16 @@
 
 // The protocol's Bars (decisions 301, 302). The indexer's `bar` rows give the ids, mint, sale and melt facts and the
 // history (lib/indexer.ts); live reads give each Bar's owner and the BALANCE in its vault. Without the
-// indexer the ids come from the vault's mint range and only Bars the protocol holds now are listed.
+// indexer the ids come from the vault's mint range and only Bars the protocol holds now are listed, and a Bar's page
+// rebuilds the same row and history from the Bars, vault and sale logs (useBarChain).
 
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { usePublicClient } from "wagmi";
-import { parseAbi, type Address } from "viem";
+import { parseAbi, parseAbiItem, zeroAddress, type Address, type Hex } from "viem";
 import { bars, barsSale, barsVault, engineDeployed } from "./config";
 import { useBarDetailIx, useBarRowsIx, useIxMode, type BarEvent, type BarRow } from "./indexer";
+import type { ActivityKind } from "./indexer-schema";
 import { MULTICALL3, useSnapshot } from "./live";
 import type { BarState } from "./indexer-schema";
 
@@ -99,9 +101,80 @@ export function useBarIndex(): { data: BarItem[]; loading: boolean } {
 }
 
 /** One Bar: live owner and BALANCE, and with the indexer its row and history. */
+// the vault's first block with code; no Bar touched the protocol before it
+const BARS_START = 26450027n;
+const CHUNK = 4_999n; // the RPC proxy serves getLogs spans under 5,000 blocks
+const transferEvent = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 indexed id)");
+const holderEvents = parseAbi(["event BarsSold(address indexed buyer, uint256[] ids, uint256 paid)", "event BarsTransferred(address indexed to, uint256[] ids)"]);
+
+/** Chain mode: one Bar's row and history from its Transfers touching the vault or the sale and the holders' events,
+ * classified like the indexer's handlers (indexer/src/bars.ts). null: no transfer touched a holder. */
+function useBarChain(id: number, enabled: boolean) {
+  const client = usePublicClient();
+  return useQuery({
+    queryKey: ["bar-chain", id],
+    enabled: enabled && Boolean(client),
+    staleTime: 60_000,
+    queryFn: async (): Promise<{ row: BarRow; events: BarEvent[] } | null> => {
+      const head = await client!.getBlockNumber();
+      const ranges: [bigint, bigint][] = [];
+      for (let f = BARS_START; f <= head; f += CHUNK + 1n) ranges.push([f, f + CHUNK > head ? head : f + CHUNK]);
+      const transfers = [];
+      const holder = [];
+      for (let i = 0; i < ranges.length; i += 4) {
+        const part = await Promise.all(
+          ranges.slice(i, i + 4).map(([fromBlock, toBlock]) =>
+            Promise.all([
+              client!.getLogs({ address: bars, event: transferEvent, args: { id: BigInt(id) }, fromBlock, toBlock }),
+              client!.getLogs({ address: [barsVault, barsSale], events: holderEvents, fromBlock, toBlock }),
+            ]),
+          ),
+        );
+        for (const [t, h] of part) transfers.push(...t), holder.push(...h);
+      }
+      const mine = transfers.filter((l) => isHolder(l.args.from) || isHolder(l.args.to));
+      if (mine.length === 0) return null;
+      const work = await client!.readContract({ address: bars, abi: barsAbi, functionName: "work", args: [BigInt(id)] });
+      const mint = mine.find((l) => l.args.from === zeroAddress);
+      const mintBlock = mint?.blockNumber ?? work.block;
+      const mintedAt = Number((await client!.getBlock({ blockNumber: mintBlock })).timestamp);
+      const row: BarRow = { id, state: "held", owner: null, balance: work.amount, mintedAt, mintTx: mint?.transactionHash ?? null, buyer: null };
+      const events: BarEvent[] = [];
+      const push = (l: { blockNumber: bigint; transactionHash: Hex }, kind: ActivityKind, rest: Partial<BarEvent> = {}) =>
+        events.push({ kind, account: null, block: l.blockNumber, tx: l.transactionHash, ...rest });
+      for (const l of mine) {
+        const { from, to } = l.args as { from: Address; to: Address };
+        if (from === zeroAddress) push(l, "bar_minted", { account: work.minter, amount: work.amount });
+        else if (isHolder(to)) push(l, "bar_moved", { account: isHolder(from) || row.owner ? to : from });
+        else if (to === zeroAddress) {
+          push(l, "bar_melted", { amount: work.amount });
+          Object.assign(row, { state: "melted", owner: null });
+        } else {
+          const same = holder.filter((h) => h.transactionHash === l.transactionHash && (h.args.ids ?? []).includes(BigInt(id)));
+          const sold = same.find((h) => h.eventName === "BarsSold");
+          if (sold && sold.eventName === "BarsSold") {
+            const n = sold.args.ids!.length;
+            push(l, "bar_sold", { account: sold.args.buyer!, amount: sold.args.paid, amount2: BigInt(n) });
+            Object.assign(row, { state: "sold", buyer: sold.args.buyer, salePrice: n === 1 ? sold.args.paid : undefined, saleTotal: sold.args.paid, saleCount: n });
+          } else {
+            push(l, "bar_transferred", { account: to });
+            row.state = "transferred";
+          }
+          row.owner = to;
+          continue;
+        }
+        if (isHolder(to)) Object.assign(row, { state: "held", owner: to });
+      }
+      return { row, events: events.reverse() };
+    },
+  });
+}
+
 export function useBarView(id: number) {
   const mode = useIxMode();
-  const detail = useBarDetailIx(id);
+  const ix = useBarDetailIx(id);
+  const chain = useBarChain(id, mode === "chain");
+  const detail = mode === "ix" ? ix : chain;
   const live = useBarsLive([id]);
   const l = live.data?.get(id);
   const row = detail.data?.row;
@@ -112,6 +185,7 @@ export function useBarView(id: number) {
     events: detail.data?.events,
     held,
     known: held || Boolean(row),
-    pending: mode === "checking" || live.data === undefined || (mode === "ix" && detail.data === undefined && !detail.isError),
+    pending: mode === "checking" || live.data === undefined || (detail.data === undefined && !detail.isError),
+    historyDown: mode === "chain" && chain.isError,
   };
 }

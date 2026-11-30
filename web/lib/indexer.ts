@@ -452,7 +452,9 @@ export type FeedFilter = "all" | "credits" | "statements";
 const CREDIT_KINDS: schema.ActivityKind[] = ["credit_bought", "listing_bought", "credit_adopted", "credit_swapped", "credit_sold"];
 const STATEMENT_KINDS: schema.ActivityKind[] = ["composed", "restyled", "statement_sold", "redeemed"];
 const BURN_KINDS: schema.ActivityKind[] = ["buyback"]; // the ledger shows each $CC burn
-const kindsOf = (f: FeedFilter) => (f === "credits" ? CREDIT_KINDS : f === "statements" ? STATEMENT_KINDS : [...CREDIT_KINDS, ...STATEMENT_KINDS, ...BURN_KINDS]);
+// a Bar's move from the vault to the sale stays inside the protocol and is left out of the ledger
+const BAR_KINDS: schema.ActivityKind[] = ["bar_minted", "bar_sold", "bar_melted", "bar_transferred"];
+const kindsOf = (f: FeedFilter) => (f === "credits" ? CREDIT_KINDS : f === "statements" ? STATEMENT_KINDS : [...CREDIT_KINDS, ...STATEMENT_KINDS, ...BAR_KINDS, ...BURN_KINDS]);
 
 /** Ledger rows, newest first, with the statement's rating. total counts all rows of the filter. */
 export function useFeedIx(filter: FeedFilter, limit: number) {
@@ -464,6 +466,7 @@ export function useFeedIx(filter: FeedFilter, limit: number) {
           id: activity.id,
           kind: activity.kind,
           creditId: activity.creditId,
+          barId: activity.barId,
           other: activity.otherCreditId,
           statementId: activity.statementId,
           account: activity.account,
@@ -495,6 +498,7 @@ type FeedRow = NonNullable<ReturnType<typeof useFeedIx>["data"]>["rows"][number]
 
 const stmtLink = (sid: number) => ({ text: `statement ${sid}`, href: `/statements/${sid}` });
 const creditLink = (id: number) => ({ text: `credit #${id}`, href: `/credits/${id}` });
+const barLink = (id: number) => ({ text: `Bar #${id}`, href: `/bars/${id}` });
 
 /** Token metadata formats only rows of that currency; other currencies retain raw units and their address. */
 export function feedEvent(r: FeedRow, balance?: BalanceTokenInfo): FeedEvent {
@@ -588,6 +592,19 @@ export function feedEvent(r: FeedRow, balance?: BalanceTokenInfo): FeedEvent {
         tile: { kind: "statement", id: sid! },
         rating: r.rating ?? undefined,
       };
+    case "bar_minted":
+    case "bar_sold":
+    case "bar_melted":
+    case "bar_transferred": {
+      const bid = Number(r.barId);
+      const bar = { ...base, link: barLink(bid), tile: { kind: "bar" as const, id: bid } };
+      // amount: BALANCE for a mint or melt; for a sale the BarsSold batch's wei, with amount2 Bars in the batch
+      if (r.kind === "bar_minted") return { ...bar, kind: "credit", label: "bar minted", detail: "", amount: balanceAmountCell("−", amount, balance?.address, balance) };
+      if (r.kind === "bar_melted") return { ...bar, kind: "redeemed", label: "bar melted", detail: "", amount: balanceAmountCell("+", amount, balance?.address, balance) };
+      if (r.kind === "bar_transferred") return { ...bar, kind: "sold", label: "bar transferred", detail: "to", addr: r.account ?? undefined };
+      const n = Number(r.amount2 ?? 1n);
+      return { ...bar, kind: "sold", label: "bar sold", detail: n > 1 ? `· ${n} Bars for ${eth(amount)} ETH · bought by` : "bought by", amount: n > 1 ? undefined : ethAmount("+", amount), addr: r.account ?? undefined };
+    }
     case "buyback":
       // amount: ETH spent; amount2: $CC the Core burned in the same tx. The buyback pools every sale's share, so the
       // burn names no source statement
@@ -689,7 +706,8 @@ export interface BarEvent {
   account: string | null;
   amount?: bigint;
   amount2?: bigint;
-  ts: number;
+  ts?: number; // unix seconds, indexer rows
+  block?: bigint; // chain mode rows
   tx: string;
 }
 

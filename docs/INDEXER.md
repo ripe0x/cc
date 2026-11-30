@@ -364,7 +364,8 @@ Mainnet browser reads use the same-origin read-only RPC API, with Tenderly first
 | held, holder | L Bars `ownerOf(id)` (tolerant: a melted Bar reverts) against the vault and the sale, polled every 60 s; it overrides an I `bar.state` that lags |
 | $BALANCE in a Bar | L `Core.balanceToken()` `balanceOf(work(id).vault)` for a held Bar; I `bar.balance` after it leaves |
 | sold for | I `bar.salePrice`; a batch shows I `saleCount` and `saleTotal` |
-| history: minted, moved, sold, melted, transferred | I `activity` where `barId` |
+| history: minted, moved, sold, melted, transferred | I `activity` where `barId`; chain mode: browser `getLogs` of the Bar's `Transfer` (id topic) and the vault's and sale's `BarsSold` / `BarsTransferred` from block 26,450,027 in 4,999 block spans, classified like the handlers (`useBarChain` in `web/lib/bars.ts`) |
+| home ledger rows | I `activity` kinds `bar_minted`, `bar_sold`, `bar_melted`, `bar_transferred` (a move between the vault and the sale is left out); chain mode shows none |
 | art | I `bar.tokenUri`, else L Bars `tokenURI(id)`; links to `https://opensea.io/item/ethereum/<bars>/<id>` |
 
 ### 9.6 sell, compose, balance, keeper

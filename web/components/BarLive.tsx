@@ -10,7 +10,6 @@ import { NotDeployed } from "./NotDeployed";
 import { bars, barsSale, barsVault, engineDeployed } from "@/lib/config";
 import { isHolder, useBarIndex, useBarView, type BarEvent, type BarState } from "@/lib/bars";
 import { useTokenMeta } from "@/lib/art";
-import { useIxMode } from "@/lib/indexer";
 import { useNow } from "@/lib/live";
 import { BALANCE_SYMBOL, agoLabel, eth, tokens } from "@/lib/format";
 
@@ -21,10 +20,9 @@ const openSea = (id: number) => `https://opensea.io/item/ethereum/${bars}/${id}`
 // Bar detail. The owner and the BALANCE in the Bar's vault are live reads; the mint, moves, sale and melt come from
 // the indexer's bar row and activity.
 export function LiveBar({ id }: { id: number }) {
-  const { live, row, events, held, known, pending } = useBarView(id);
+  const { live, row, events, held, known, pending, historyDown } = useBarView(id);
   const { data: index } = useBarIndex();
   const { data: meta, isPending: metaPending } = useTokenMeta("bar", id);
-  const mode = useIxMode();
   const now = useNow();
   if (!engineDeployed) return <NotDeployed />;
 
@@ -72,7 +70,7 @@ export function LiveBar({ id }: { id: number }) {
               )}
 
               {known && (events || held) && <History held={held} balance={balance} events={events ?? []} />}
-              {mode === "chain" && <p className="muted ix-down">history unavailable</p>}
+              {historyDown && <p className="muted ix-down">history unavailable</p>}
             </div>
           </div>
         </div>
@@ -134,22 +132,23 @@ function EventLine({ e }: { e: BarEvent }) {
   const to = e.account ? holderName(e.account) : "—";
   switch (e.kind) {
     case "bar_minted":
-      return <HistLine mark="y" ts={e.ts} text={<>minted by {to}</>} value={bal} />;
+      return <HistLine mark="y" ts={e.ts} block={e.block} text={<>minted by {to}</>} value={bal} />;
     case "bar_moved":
-      return <HistLine mark="hollow" ts={e.ts} text={isHolder(e.account) ? <>moved to {to}</> : <>received from {to}</>} value="—" />;
+      return <HistLine mark="hollow" ts={e.ts} block={e.block} text={isHolder(e.account) ? <>moved to {to}</> : <>received from {to}</>} value="—" />;
     case "bar_sold":
       return (
         <HistLine
           mark="hollow"
           ts={e.ts}
+          block={e.block}
           text={<>sold to {to}</>}
           value={e.amount2 != null && e.amount2 > 1n ? `${eth(e.amount ?? 0n)} ETH · ${e.amount2} Bars` : `${eth(e.amount ?? 0n)} ETH`}
         />
       );
     case "bar_melted":
-      return <HistLine mark="c" ts={e.ts} text="melted" value={bal} />;
+      return <HistLine mark="c" ts={e.ts} block={e.block} text="melted" value={bal} />;
     case "bar_transferred":
-      return <HistLine mark="hollow" ts={e.ts} text={<>transferred to {to}</>} value="—" />;
+      return <HistLine mark="hollow" ts={e.ts} block={e.block} text={<>transferred to {to}</>} value="—" />;
     default:
       return null;
   }
