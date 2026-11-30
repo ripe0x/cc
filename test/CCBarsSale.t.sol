@@ -104,6 +104,13 @@ contract CCBarsSaleTest is Test {
         held = script.barsOf(address(sale));
         buyer = makeAddr("buyer");
         vm.deal(buyer, 100 ether);
+        // the script leaves sales off: the protocol holds the Bars until the owner opens the sale
+        assertFalse(sale.on(), "the script leaves sales off");
+        vm.prank(buyer);
+        vm.expectRevert(CCBarsSale.SaleOff.selector);
+        sale.buy{value: 1 ether}(_one(held[0]));
+        vm.prank(owner);
+        sale.setOn(true);
     }
 
     function _one(uint256 id) internal pure returns (uint256[] memory ids) {
@@ -125,8 +132,8 @@ contract CCBarsSaleTest is Test {
         return FixedPointMathLib.mulDivUp(FixedPointMathLib.mulDivUp(id * 1 ether, px, 1e18), bps, 10_000);
     }
 
-    // promise: the owner command moves every vault Bar into the sale, starts each Bar's fall, switches sales on, and
-    // a rerun sends nothing new
+    // promise: the owner command moves every vault Bar into the sale and starts each Bar's fall, leaving sales off
+    // (setUp), and a rerun sends nothing new
     function test_scriptMovesEveryBarAndResumes() public {
         assertEq(held.length, 63);
         // the vault's mints interleaved with other minters: the 63 Bars it holds are every wei it spent, none missing
@@ -138,7 +145,6 @@ contract CCBarsSaleTest is Test {
         assertEq(sum, CCBarsVault(script.VAULT()).spent(), "the sale holds every Bar the vault bought");
         assertEq(script.barsOf(script.VAULT()).length, 0);
         assertEq(IErc20(BALANCE).balanceOf(script.VAULT()), 0, "the vault's leftover went back");
-        assertTrue(sale.on());
         assertEq(sale.startBps(), 40_000);
         assertEq(sale.floorBps(), 15_000);
         assertEq(sale.window(), 14 days);
@@ -427,6 +433,8 @@ contract CCBarsSalePhase3Test is Test {
     function test_saleThenPhase3MeltsIntoV2() public {
         CCBarsSale sale = script.execute(owner);
         uint256[] memory held = script.barsOf(address(sale));
+        vm.prank(owner);
+        sale.setOn(true);
         Phase3.Deployed memory d = _phase3();
         IBalanceTreasuryV2 v2 = IBalanceTreasuryV2(d.treasury);
         IPhase2BalanceTreasury v1 = IPhase2BalanceTreasury(CCBarsVault(script.VAULT()).treasury());
