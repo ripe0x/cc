@@ -133,10 +133,12 @@ export function BarCard({ id, state, balance, eth: wei }: { id: number; state: B
             {tokens(balance)} {BALANCE_SYMBOL}
           </small>
         </div>
-        <div className="scard-foot">
-          <span>{wei != null ? `${eth(wei)} ETH` : ""}</span>
-          <StateMark state={state} />
-        </div>
+        {state !== "held" && (
+          <div className="scard-foot">
+            <span>{wei != null ? `${eth(wei)} ETH` : ""}</span>
+            <StateMark state={state} />
+          </div>
+        )}
       </div>
     </div>
   );
